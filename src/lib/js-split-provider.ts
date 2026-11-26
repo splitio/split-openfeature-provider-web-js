@@ -12,7 +12,7 @@ import {
 } from "@openfeature/web-sdk";
 import type SplitIO from "@splitsoftware/splitio-browserjs/types/splitio";
 
-import { transformContext } from "./context";
+import { toSplitKey, transformContext } from "./context";
 import { attachSplitReadyHandlers, attachSplitUpdateHandler } from "./events";
 import { evaluateTreatment } from "./evaluation";
 import { parseBooleanTreatment, parseValidJsonObject, parseValidNumber } from "./parsers";
@@ -23,6 +23,8 @@ export class OpenFeatureSplitProvider implements Provider {
   private client: SplitIO.IBrowserClient;
   private factory: SplitIO.IBrowserSDK;
   private trafficType: string;
+  /** Readiness of the bound client (rejects if it timed out). */
+  private ready: Promise<void> = Promise.resolve();
   public events = new OpenFeatureEventEmitter();
 
   constructor(splitFactory: SplitIO.IBrowserSDK) {
@@ -31,8 +33,12 @@ export class OpenFeatureSplitProvider implements Provider {
     this.client = splitFactory.client();
   }
 
-  async initialize(): Promise<void> {
-    await new Promise<void>((resolve, reject) => {
+  async initialize(context?: EvaluationContext): Promise<void> {
+    // Apply the context set before the provider. The SDK returns the factory client for the factory key.
+    const key = context && toSplitKey(transformContext(context, this.trafficType));
+    if (key) this.client = this.factory.client(key);
+
+    this.ready = new Promise<void>((resolve, reject) => {
       try {
         attachSplitReadyHandlers(
           this.client,
@@ -45,34 +51,45 @@ export class OpenFeatureSplitProvider implements Provider {
         reject();
       }
     });
+    await this.ready;
   }
 
   onContextChange(oldContext: EvaluationContext, newContext: EvaluationContext): Promise<void> {
-    const { targetingKey: oldTargetingKey } = oldContext;
-    const { targetingKey: newTargetingKey, trafficType: newTrafficType } = newContext;
+    const { trafficType: newTrafficType } = newContext;
 
     this.trafficType =
       newTrafficType && newTrafficType !== this.trafficType
         ? (newTrafficType as string)
         : this.trafficType;
 
-    if (newTargetingKey && newTargetingKey !== oldTargetingKey) {
-      this.client = this.factory.client(newTargetingKey);
-      return new Promise((resolve, reject) => {
-        const emitContextChange = () => {
-          this.events.emit(ProviderEvents.ConfigurationChanged);
-          resolve();
-        };
-        attachSplitReadyHandlers(
-          this.client,
-          this.events,
-          { onSdkReady: emitContextChange, onSdkTimedOut: reject },
-          this.metadata.name
-        );
-        attachSplitUpdateHandler(this.client, this.events, this.metadata.name);
-      });
+    const oldConsumer = transformContext(oldContext, this.trafficType);
+    const newConsumer = transformContext(newContext, this.trafficType);
+    const newKey = toSplitKey(newConsumer);
+    const keyChanged =
+      newConsumer.targetingKey !== oldConsumer.targetingKey ||
+      newConsumer.bucketingKey !== oldConsumer.bucketingKey;
+
+    if (!newKey || !keyChanged) {
+      // Same client: OpenFeature marks the provider READY when this resolves, so wait if it is still loading.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return (this.client as any).__getStatus().isReady ? Promise.resolve() : this.ready;
     }
-    return Promise.resolve();
+
+    this.client = this.factory.client(newKey);
+    this.ready = new Promise((resolve, reject) => {
+      const emitContextChange = () => {
+        this.events.emit(ProviderEvents.ConfigurationChanged);
+        resolve();
+      };
+      attachSplitReadyHandlers(
+        this.client,
+        this.events,
+        { onSdkReady: emitContextChange, onSdkTimedOut: reject },
+        this.metadata.name
+      );
+      attachSplitUpdateHandler(this.client, this.events, this.metadata.name);
+    });
+    return this.ready;
   }
 
   resolveBooleanEvaluation(

@@ -1,4 +1,4 @@
-import { transformContext } from '../lib/context';
+import { toSplitKey, transformContext } from '../lib/context';
 
 describe('context', () => {
   describe('transformContext', () => {
@@ -59,6 +59,46 @@ describe('context', () => {
       expect(result.attributes).toEqual({ nested: { value: 1 } });
       expect(result.attributes).not.toBe(attrs);
       expect(result.attributes.nested).not.toBe(attrs.nested);
+    });
+  });
+
+  describe('transformContext bucketingKey', () => {
+    test('valid bucketingKey is trimmed and not forwarded as an attribute', () => {
+      const result = transformContext({ targetingKey: 'u1', bucketingKey: ' b1 ', plan: 'pro' }, 'user');
+      expect(result.bucketingKey).toBe('b1');
+      expect(result.attributes).toEqual({ plan: 'pro' });
+    });
+
+    test.each([undefined, null, '', '   ', 7, true, { x: 1 }, 'b'.repeat(251)])(
+      'unusable bucketingKey %p is ignored and not forwarded',
+      (value) => {
+        const result = transformContext({ targetingKey: 'u1', bucketingKey: value }, 'user');
+        expect(result.bucketingKey).toBeUndefined();
+        expect(result.attributes).toEqual({});
+      }
+    );
+
+    test('other spellings stay attributes', () => {
+      const result = transformContext({ targetingKey: 'u1', BucketingKey: 'x', bucketing_key: 'y' }, 'user');
+      expect(result.bucketingKey).toBeUndefined();
+      expect(result.attributes).toEqual({ BucketingKey: 'x', bucketing_key: 'y' });
+    });
+  });
+
+  describe('toSplitKey', () => {
+    const key = (context) => toSplitKey(transformContext(context, 'user'));
+
+    test('targeting + bucketing key gives a composite key', () => {
+      expect(key({ targetingKey: 'u1', bucketingKey: 'b1' })).toEqual({ matchingKey: 'u1', bucketingKey: 'b1' });
+    });
+
+    test('no bucketingKey gives the targeting key', () => {
+      expect(key({ targetingKey: 'u1' })).toBe('u1');
+    });
+
+    test('missing or empty targeting key gives undefined', () => {
+      expect(key({ bucketingKey: 'b1' })).toBeUndefined();
+      expect(key({ targetingKey: '', bucketingKey: 'b1' })).toBeUndefined();
     });
   });
 });

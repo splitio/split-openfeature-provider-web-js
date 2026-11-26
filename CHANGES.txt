@@ -1,3 +1,8 @@
+1.2.0 (TBD)
+  - Added support for the `bucketingKey` evaluation context attribute: the provider uses the Split key { matchingKey: targetingKey, bucketingKey }. Changing only the bucketingKey switches to the client for the new key. Blank, non-string or over-250-character values are ignored.
+  - Behavior change: `bucketingKey` is no longer forwarded to Split as a targeting attribute.
+  - Behavior change: the context set before the provider is initialized is now applied (previously the factory key was used until the next context change).
+
 1.1.0 (March 2, 2026)
   - Added ProviderEvents.Ready payload with Split SdkReadyMetadata
   - Updated ConfigurationChanged to forward SdkUpdateMetadata in metadata 

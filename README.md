@@ -52,6 +52,16 @@ const context: EvaluationContext = {
 await OpenFeature.setContext(context)
 ```
 
+### Bucketing key
+Set `bucketingKey` next to `targetingKey` to have Split bucket on a different key than the one used for matching (Split key `{ matchingKey: targetingKey, bucketingKey }`):
+```js
+await OpenFeature.setContext({ targetingKey: 'user-123', bucketingKey: 'account-42' });
+```
+- Changing only `bucketingKey` switches to the Split client for the new key, the same as changing the targeting key.
+- `bucketingKey` is reserved: it is **not** forwarded to Split as an attribute.
+- It is trimmed, and ignored (targeting key used alone) when it has no targeting key, is blank, is not a string, or is longer than 250 characters.
+- The context set before the provider (`setContext` before `setProvider`) is applied when the provider initializes.
+
 ## Configuration changed event (SDK_UPDATE)
 
 When the Split SDK emits the `SDK_UPDATE` **event** (flags or segments changed), the provider emits OpenFeature’s `ConfigurationChanged` and forwards the event metadata. The metadata shape matches [javascript-commons SdkUpdateMetadata](https://github.com/splitio/javascript-commons): `type` is `'FLAGS_UPDATE' | 'SEGMENTS_UPDATE'` and `names` is the list of flag or segment names that were updated. Handlers receive [Provider Event Details](https://openfeature.dev/specification/types#provider-event-details): `flagsChanged` (when `type === 'FLAGS_UPDATE'`, the `names` array) and `metadata` (`type` as string).
