@@ -60,6 +60,7 @@ await OpenFeature.setContext({ targetingKey: 'user-123', bucketingKey: 'account-
 - Changing only `bucketingKey` switches to the Split client for the new key, the same as changing the targeting key.
 - `bucketingKey` is reserved: it is **not** forwarded to Split as an attribute.
 - It is trimmed, and ignored (targeting key used alone) when it has no targeting key, is blank, is not a string, or is longer than 250 characters.
+- An ignored `bucketingKey` logs a warning with the reason (never the value) through the Split SDK logger, so it shows when SDK logging is enabled (`debug: 'WARN'` or `factory.Logger.setLogLevel('WARN')`).
 - The context set before the provider (`setContext` before `setProvider`) is applied when the provider initializes.
 
 ## Configuration changed event (SDK_UPDATE)

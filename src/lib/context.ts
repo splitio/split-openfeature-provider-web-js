@@ -5,11 +5,33 @@ import type { Consumer } from "./types";
 /** Split SDK limit for key values. */
 const KEY_MAX_LENGTH = 250;
 
-/** Trimmed bucketing key, or undefined when it cannot be used. */
-function readBucketingKey(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
+type BucketingKeyRead = { value?: string; reason?: string };
+
+/** Trimmed bucketing key, or the reason it cannot be used. The reason never includes the value. */
+function parseBucketingKey(value: unknown): BucketingKeyRead {
+  if (value === undefined || value === null) return {};
+  if (typeof value !== 'string') return { reason: 'it is not a string' };
   const bucketingKey = value.trim();
-  return bucketingKey && bucketingKey.length <= KEY_MAX_LENGTH ? bucketingKey : undefined;
+  if (!bucketingKey) return { reason: 'it is blank' };
+  if (bucketingKey.length > KEY_MAX_LENGTH) return { reason: `it is longer than ${KEY_MAX_LENGTH} characters` };
+  return { value: bucketingKey };
+}
+
+function readBucketingKey(value: unknown): string | undefined {
+  return parseBucketingKey(value).value;
+}
+
+/**
+ * Warning for a bucketingKey in the context that will not be used, or undefined when there is nothing to report.
+ * Names the reason only, never the value.
+ */
+export function bucketingKeyWarning(context: EvaluationContext): string | undefined {
+  const { value, reason } = parseBucketingKey(context.bucketingKey);
+  if (reason) {
+    return `bucketingKey ignored because ${reason}${context.targetingKey ? '; using the targeting key only' : ''}.`;
+  }
+  if (value && !context.targetingKey) return 'bucketingKey ignored because the context has no targetingKey.';
+  return undefined;
 }
 
 /**

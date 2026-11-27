@@ -12,7 +12,7 @@ import {
 } from "@openfeature/web-sdk";
 import type SplitIO from "@splitsoftware/splitio-browserjs/types/splitio";
 
-import { toSplitKey, transformContext } from "./context";
+import { bucketingKeyWarning, toSplitKey, transformContext } from "./context";
 import { attachSplitReadyHandlers, attachSplitUpdateHandler } from "./events";
 import { evaluateTreatment } from "./evaluation";
 import { parseBooleanTreatment, parseValidJsonObject, parseValidNumber } from "./parsers";
@@ -33,7 +33,23 @@ export class OpenFeatureSplitProvider implements Provider {
     this.client = splitFactory.client();
   }
 
+  /**
+   * Warn through the Split SDK logger, so it follows the SDK log settings (`debug`, `factory.Logger`).
+   * `settings.log` is internal: the public typings only expose `factory.Logger`, which has no `warn`.
+   */
+  private warn(message: string): void {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (this.factory as any).settings?.log?.warn?.(`[${this.metadata.name}-openfeature] ${message}`);
+  }
+
+  /** Warn once per context set; evaluations reuse the context and would repeat it. */
+  private warnIfBucketingKeyIgnored(context: EvaluationContext): void {
+    const warning = bucketingKeyWarning(context);
+    if (warning) this.warn(warning);
+  }
+
   async initialize(context?: EvaluationContext): Promise<void> {
+    if (context) this.warnIfBucketingKeyIgnored(context);
     // Apply the context set before the provider. The SDK returns the factory client for the factory key.
     const key = context && toSplitKey(transformContext(context, this.trafficType));
     if (key) this.client = this.factory.client(key);
@@ -55,6 +71,7 @@ export class OpenFeatureSplitProvider implements Provider {
   }
 
   onContextChange(oldContext: EvaluationContext, newContext: EvaluationContext): Promise<void> {
+    this.warnIfBucketingKeyIgnored(newContext);
     const { trafficType: newTrafficType } = newContext;
 
     this.trafficType =
@@ -70,9 +87,12 @@ export class OpenFeatureSplitProvider implements Provider {
       newConsumer.bucketingKey !== oldConsumer.bucketingKey;
 
     if (!newKey || !keyChanged) {
-      // Same client: OpenFeature marks the provider READY when this resolves, so wait if it is still loading.
+      // Same client: OpenFeature marks the provider READY when this resolves, so wait if it is still loading
+      // (a timeout during that load must still surface as ERROR). If it already timed out, that was reported
+      // and this.ready stays rejected, so resolve instead of moving the provider to ERROR on a no-key change.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return (this.client as any).__getStatus().isReady ? Promise.resolve() : this.ready;
+      const { isReady, hasTimedout } = (this.client as any).__getStatus();
+      return isReady || hasTimedout ? Promise.resolve() : this.ready;
     }
 
     this.client = this.factory.client(newKey);
